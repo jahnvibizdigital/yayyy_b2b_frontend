@@ -1,0 +1,30 @@
+{
+  "family": "Rewardon_dev_client_tg",
+  "executionRoleArn": "arn:aws:iam::427058101486:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::427058101486:role/ecsTaskRole-frontend",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "3072",
+  "containerDefinitions": [
+    {
+      "name": "Rewardon_dev_frontend_tg",
+      "image": "<IMAGE_URI_PLACEHOLDER>",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/Rewardon_dev_client_tg",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+####################################
+# 1) BUILD STAGE
+####################################
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+# Copy package files first (better caching)
+COPY package*.json ./
+
+# Install dependencies (safe fallback for any peer issues)
+RUN npm install 
+
+# Declare ARG before build
+ARG API_BASE_URL
+ENV NEXT_PUBLIC_API_BASE_URL=$API_BASE_URL
+
+# Copy the entire project
+COPY . .
+
+# Remove stale Next.js build
+RUN rm -rf .next
+
+# Build the Next.js application
+RUN npm run build
+
+
+####################################
+# 2) RUNNER STAGE (CLEAN RUNTIME)
+####################################
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+COPY --from=builder /app ./
+
+# Install only production dependencies
+RUN npm install --production
+
+
+EXPOSE 3000
+
+CMD ["npm", "start"]

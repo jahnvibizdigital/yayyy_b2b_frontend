@@ -1,0 +1,162 @@
+name: Frontend Deployment
+
+on:
+  push:
+    branches: 
+      - "development"
+      - "UAT"
+      - "main"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy
+    runs-on: ubuntu-latest
+
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v2
+
+      - name: Set Environment Variables Based on Branch
+        id: set-env
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == "development" ]]; then
+            echo "ENVIRONMENT=dev" >> $GITHUB_ENV
+            echo "AWS_ACCESS_KEY_ID=${{ secrets.DEV_AWS_ACCESS_KEY_ID }}" >> $GITHUB_ENV
+            echo "AWS_SECRET_ACCESS_KEY=${{ secrets.DEV_AWS_SECRET_ACCESS_KEY }}" >> $GITHUB_ENV
+            echo "AWS_ACCOUNT_ID=${{ secrets.DEV_AWS_ACCOUNT_ID }}" >> $GITHUB_ENV
+            echo "AWS_DEFAULT_REGION=ap-south-1" >> $GITHUB_ENV
+            echo "CLUSTER_NAME=rewardon_dev" >> $GITHUB_ENV
+            echo "CONTAINER_NAME=Rewardon_dev_frontend_tg" >> $GITHUB_ENV
+            echo "SERVICE_NAME=Rewardon_uat_client_service" >> $GITHUB_ENV
+            echo "ECR_REPO=dev_rewardon_clientportal_fe" >> $GITHUB_ENV
+            echo "APPROVERS=richapaliwaldhawan" >> $GITHUB_ENV
+            echo "TASK_DEF_FILE=./development/task-def.json" >> $GITHUB_ENV
+            echo "DOCKERFILE=./development/Dockerfile" >> $GITHUB_ENV
+          elif [[ "${GITHUB_REF_NAME}" == "UAT" ]]; then
+            echo "ENVIRONMENT=UAT" >> $GITHUB_ENV
+            echo "AWS_ACCESS_KEY_ID=${{ secrets.UAT_AWS_ACCESS_KEY_ID }}" >> $GITHUB_ENV
+            echo "AWS_SECRET_ACCESS_KEY=${{ secrets.UAT_AWS_SECRET_ACCESS_KEY }}" >> $GITHUB_ENV
+            echo "AWS_ACCOUNT_ID=${{ secrets.UAT_AWS_ACCOUNT_ID }}" >> $GITHUB_ENV
+            echo "AWS_DEFAULT_REGION=ap-south-1" >> $GITHUB_ENV
+            echo "CLUSTER_NAME=Rewardon_UAT" >> $GITHUB_ENV
+            echo "CONTAINER_NAME=Rewardon_uat_frontend_tg" >> $GITHUB_ENV
+            echo "SERVICE_NAME=Rewardon_uat_client_service" >> $GITHUB_ENV
+            echo "ECR_REPO=rewardon_frontend_clientportal" >> $GITHUB_ENV
+            echo "APPROVERS=richapaliwaldhawan,nipunbhatiaBDIT,ravibiz10" >> $GITHUB_ENV
+            echo "TASK_DEF_FILE=./UAT/task-def.json" >> $GITHUB_ENV
+            echo "DOCKERFILE=./UAT/Dockerfile" >> $GITHUB_ENV
+          elif [[ "${GITHUB_REF_NAME}" == "main" ]]; then
+            echo "ENVIRONMENT=prod" >> $GITHUB_ENV
+            echo "AWS_ACCESS_KEY_ID=${{ secrets.PROD_AWS_ACCESS_KEY_ID }}" >> $GITHUB_ENV
+            echo "AWS_SECRET_ACCESS_KEY=${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}" >> $GITHUB_ENV
+            echo "AWS_ACCOUNT_ID=${{ secrets.PROD_AWS_ACCOUNT_ID }}" >> $GITHUB_ENV   
+            echo "AWS_DEFAULT_REGION=ap-south-1" >> $GITHUB_ENV
+            echo "CLUSTER_NAME=rewardon-cluster" >> $GITHUB_ENV
+            echo "CONTAINER_NAME=rewardon-frontend" >> $GITHUB_ENV
+            echo "SERVICE_NAME=rewardon-frontend-service" >> $GITHUB_ENV
+            echo "ECR_REPO=rewardon_frontend_client_prod" >> $GITHUB_ENV
+            echo "APPROVERS=richapaliwaldhawan,nipunbhatiaBDIT,ravibiz10" >> $GITHUB_ENV
+            echo "TASK_DEF_FILE=./production/task-def.json" >> $GITHUB_ENV
+            echo "DOCKERFILE=./production/Dockerfile" >> $GITHUB_ENV
+          else
+            echo " ERROR: Unknown branch '${GITHUB_REF_NAME}' — stopping deployment."
+            exit 1
+          fi
+
+      - name:  Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v1
+        with:
+          aws-access-key-id: ${{ env.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ env.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_DEFAULT_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v1
+      
+      - name: Get Current Task Definition ARN
+        id: get-task-def-arn
+        run: |
+          arn=$(aws ecs describe-services \
+            --cluster ${{ env.CLUSTER_NAME }} \
+            --services ${{ env.SERVICE_NAME }} \
+            --query 'services[0].taskDefinition' \
+            --output text)
+          echo "TASK_DEF_ARN=$arn" >> $GITHUB_ENV
+      
+      - name: Set API Base URL based on branch
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == "development" ]]; then
+            echo "API_BASE_URL=${{ secrets.DEV_API_BASE_URL }}" >> $GITHUB_ENV
+          elif [[ "${GITHUB_REF_NAME}" == "UAT" ]]; then
+            echo "API_BASE_URL=${{ secrets.UAT_API_BASE_URL }}" >> $GITHUB_ENV
+          elif [[ "${GITHUB_REF_NAME}" == "main" ]]; then
+            echo "API_BASE_URL=${{ secrets.PROD_API_BASE_URL }}" >> $GITHUB_ENV
+          else
+            echo "Unsupported branch"
+            exit 1
+          fi
+
+      - name: Build, Tag, and Push Image to Amazon ECR
+        env:
+          ECR_REGISTRY: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.ap-south-1.amazonaws.com
+          ECR_REPO: ${{ env.ECR_REPO}}
+        run: |
+          docker build \
+            -f $DOCKERFILE \
+            --build-arg API_BASE_URL=$API_BASE_URL \
+            --build-arg AWS_ACCESS_KEY_ID=${{ env.AWS_ACCESS_KEY_ID }} \
+            --build-arg AWS_SECRET_ACCESS_KEY=${{ env.AWS_SECRET_ACCESS_KEY }} \
+            --build-arg AWS_DEFAULT_REGION=${{ env.AWS_DEFAULT_REGION }} \
+            --build-arg ENV=${{ env.ENVIRONMENT }} \
+            -t ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.IMAGE_TAG }} \
+            .
+          docker push ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.IMAGE_TAG }}
+          echo "IMAGE=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.IMAGE_TAG }}" >> $GITHUB_ENV
+          echo "✅ Successfully pushed frontend:${{ env.IMAGE_TAG }} to ECR"
+
+
+
+      - name: Wait for manual approval
+        if: ${{ github.ref_name == 'UAT' || github.ref_name == 'main' }}
+        uses: trstringer/manual-approval@v1
+        with:
+          secret: ${{ github.token }}
+          approvers: ${{ env.APPROVERS }}
+          minimum-approvals: 1
+          issue-title: "Approve deployment to ECS (${{ env.ENVIRONMENT }})"
+          issue-body: "Please review and comment 'approve' to deploy the new frontend image."
+
+      - name: Render ECS task definition
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: ${{ env.TASK_DEF_FILE }}
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ env.IMAGE }}            
+
+      - name: Deploy Amazon ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v1
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.SERVICE_NAME }}
+          cluster: ${{ env.CLUSTER_NAME }}
+          wait-for-service-stability: true
+
+      - name: Delete Old Task Definition
+        if: success()
+        run: |
+          aws ecs deregister-task-definition --task-definition ${{ env.TASK_DEF_ARN }}

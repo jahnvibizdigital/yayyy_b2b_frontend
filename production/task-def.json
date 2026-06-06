@@ -1,0 +1,30 @@
+{
+  "family": "rewardon-frontend-task",
+  "executionRoleArn": "arn:aws:iam::607136582560:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::607136582560:role/ecsTaskRole-frontend",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "3072",
+  "containerDefinitions": [
+    {
+      "name": "rewardon-frontend",
+      "image": "<IMAGE_URI_PLACEHOLDER>",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rewardon-frontend",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}
